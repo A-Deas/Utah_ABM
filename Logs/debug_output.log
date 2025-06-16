@@ -1,14 +1,3 @@
 [Rank 0] Loaded 10000 agents from 1 files
-[Tick 23] Elapsed time: 00:01:24
-[Tick 47] Elapsed time: 00:02:59
-[Tick 71] Elapsed time: 00:04:21
-[Tick 95] Elapsed time: 00:05:48
-[Tick 119] Elapsed time: 00:07:22
-[Tick 143] Elapsed time: 00:08:59
-[Tick 167] Elapsed time: 00:10:37
-[Rank 0] Logged agent 2016000219640-2679302 (wrk_only) to file.
-[Rank 0] Logged agent 2016000219640-2679402 (wrk_only) to file.
-[Rank 0] Logged agent 2016000219640-2679502 (wrk_only) to file.
-[Rank 0] Logged agent 2016000219640-2679602 (wrk_only) to file.
-[Rank 0] Logged agent 2016000219640-2679702 (wrk_only) to file.
-Total simulation runtime: 00:10:57
+[Tick 23] Elapsed time: 00:01:42
+[Tick 47] Elapsed time: 00:03:37

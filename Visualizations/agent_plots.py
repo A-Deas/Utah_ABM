@@ -68,7 +68,7 @@ def plot_hourly_exposure(df, agent_id):
         ax.set_ylabel("PM2.5")
         ax.set_xticks(range(0, 27, 3))
         ax.set_xticklabels([f"{h:2d}" for h in range(0, 27, 3)])
-        ax.set_ylim(0, 20)
+        ax.set_ylim(0, 40)
         ax.legend_.remove()
 
     # Remove any unused subplot if necessary

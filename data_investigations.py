@@ -3,36 +3,37 @@ pd.set_option('display.max_columns', None)
 pd.set_option('display.max_rows', None)
 from pathlib import Path
 import geopandas as gpd
-
+import pyarrow.dataset as ds
+import pandas as pd
 import pickle
 import pickletools
-
 import numpy
 
 """ 
 The one random dude h3 hex cell file, where it is easy to see that:
 Each agent has 7 days * 24 hours = 168 activities assigned to them
 """
-import pyarrow.dataset as ds
-import pandas as pd
 
-# Load the dataset using pyarrow (much more memory efficient)
-dataset = ds.dataset('./pm25_2018.parquet', format="parquet")
+# Load the full dataset
+dataset = ds.dataset('PM2.5/conus_pm25_2018_full_dataset.parquet', format="parquet")
 
-# Filter for just Jan 1st, 2018
-january_1 = dataset.to_table(
-    filter=(ds.field("year") == 2018) & (ds.field("month") == 1) & (ds.field("day") == 1),
-    columns=["h3_polyfill", "value"]
+# Filter to January 1st through 7th, 2018
+january_week = dataset.to_table(
+    filter=(
+        (ds.field("year") == 2018) &
+        (ds.field("month") == 1) &
+        (ds.field("day") >= 1) & (ds.field("day") <= 7)
+    ),
+    columns=["h3_polyfill", "day", "value"]
 )
 
-# Convert to pandas (safe now, only Jan 1 data)
-df = january_1.to_pandas()
+# Convert to pandas DataFrame
+df = january_week.to_pandas()
 
 # Make sure the hex is string and value is float (just to be safe)
-df = df.astype({'h3_polyfill': str, 'value': float})
-print(df.head())
-print(len(df))
-# print(df)
+df = df.astype({'h3_polyfill': str, 'day': int, 'value': float})
+print("Min pm2.5 value:", df["value"].min())
+print("Max pm2.5 value:", df["value"].max())
 
 
 

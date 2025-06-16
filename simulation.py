@@ -21,10 +21,22 @@ AGENT_TYPES = ["wrk__student", "wrk_only", "unemp__seeking_work",
 
 def load_pm25_lookup(pollution_file):
     df = pd.read_parquet(pollution_file)
-    df = df.astype({'h3_polyfill': str}) 
-    df = df.astype({'value': float}) 
-    lookup = df.set_index('h3_polyfill')['value'].to_dict()
+    df = df.astype({'h3_polyfill': str, 'day': int, 'value': float})
+    
+    # Create a nested dictionary: {day: {hex: pm_value, hex: pm_value, ...} }
+    lookup = {
+        day: day_df.set_index('h3_polyfill')['value'].to_dict()
+        for day, day_df in df.groupby('day')
+    }
+
     return lookup
+
+# def load_pm25_lookup(pollution_file):
+#     df = pd.read_parquet(pollution_file)
+#     df = df.astype({'h3_polyfill': str}) 
+#     df = df.astype({'value': float}) 
+#     lookup = df.set_index('h3_polyfill')['value'].to_dict()
+#     return lookup
 
 def load_act_amn_dict():
     with open("Amenities/activity_amenities_dictionary.pkl", "rb") as f:
@@ -68,6 +80,8 @@ class Person(core.Agent):
         day_index = (tick // 24) % 7
         hour_index = tick % 24
 
+        lookup_day = day_index + 1  # because days numbered from 1 to 7
+
         day_str = day_order[day_index]
         hour_str = hour_order[hour_index]
 
@@ -106,7 +120,7 @@ class Person(core.Agent):
                                                           # k times the edge length
             
             # Only keep hexes in Utah (those with data)
-            valid_neighbors = [hex for hex in neighbors if hex in lookup_table]
+            valid_neighbors = [hex for hex in neighbors if hex in lookup_table.get(lookup_day)]
 
             # Only keep hexes which contain possible amenities for the current activity
             activity_amenities = act_amn_dict.get(act_type, []) # list of possible amenities for this activity
@@ -127,7 +141,9 @@ class Person(core.Agent):
             self.schedule.at[match_idx, "h3_act"] = h3_act_hex
 
         # Get corresponding pollution value at that hex
-        pm_val = lookup_table.get(h3_act_hex)
+        # pm_val = lookup_table.get(h3_act_hex)
+
+        pm_val = lookup_table.get(lookup_day).get(h3_act_hex)
 
         entry = {
             "agent_type": agent_type,

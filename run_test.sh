@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH -A MED128              # your project allocation
 #SBATCH -J repast_debug        # job name
-#SBATCH -p batch
+#SBATCH -p gpu_acmhs           # Section's DGX box, but could use "batch" instead
 #SBATCH -N 1                   # 1 node
 #SBATCH --gres=gpu:0           # Explicitly request 0 GPUs
 #SBATCH --cpus-per-task=1      # Request 1 logical CPUS
