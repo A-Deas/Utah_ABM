@@ -12,12 +12,14 @@ import time
 import random as pyrandom # so we don't confuse with repast4py's random
 import h3
 import pickle
+import csv
 
 AGENT_TYPES = ["wrk__student", "wrk_only", "unemp__seeking_work",
                "student__age_under05", "student__age05_09", "student__age10_15", "student__lf_elig",
                "youth__age_under05", "youth__age05_09", "youth__age10_15",
                "childcare", "homemaker", "retired", "other"
                ]
+AGENTS_TO_LOG = ['2016000219640-2679302', '2016000219640-2679402', '2016000219640-2679502', '2016000219640-2679602', '2016000219640-2679702']
 
 def load_pm25_lookup(pollution_file):
     df = pd.read_parquet(pollution_file)
@@ -155,7 +157,23 @@ class Person(core.Agent):
             "pm2.5": pm_val
         }
 
-        self.hourly_exposure.append(entry)
+        # self.hourly_exposure.append(entry)
+
+        if self.urban_pop_id in AGENTS_TO_LOG:  
+            role_dir = Path("Output") / agent_type
+            role_dir.mkdir(parents=True, exist_ok=True)
+            output_file = role_dir / f"{self.urban_pop_id}_hourly_exposure.csv"
+
+            # At tick 0, open in write mode to overwrite any old file, else just append each entry
+            if tick == 0:
+                with open(output_file, mode="w", newline="") as f:
+                    writer = csv.DictWriter(f, fieldnames=entry.keys())
+                    writer.writeheader()
+                    writer.writerow(entry)
+            else:
+                with open(output_file, mode="a", newline="") as f:
+                    writer = csv.DictWriter(f, fieldnames=entry.keys())
+                    writer.writerow(entry)
 
 
 def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int):
@@ -198,7 +216,7 @@ class ActivitiesModel:
         self.runner.schedule_repeating_event(at=0, interval=1, evt=self.step)
         # self.runner.schedule_repeating_event(1, 1, self.log_agents)
         self.runner.schedule_stop(params['stop.at'])
-        self.runner.schedule_end_event(self.at_end)
+        # self.runner.schedule_end_event(self.at_end)
 
         # Geographic bounds
         self.min_lon = params['min_lon']
@@ -214,7 +232,7 @@ class ActivitiesModel:
         self.act_amn_lookup = load_act_amn_dict()
         self.hex_amn_lookup = load_hex_amn_dict()
 
-        self.agent_logs = []
+        # self.agent_logs = []
 
         """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
         Load the agents into the simulation
@@ -241,24 +259,24 @@ class ActivitiesModel:
     def run(self):
         self.runner.execute()
 
-    def at_end(self):        
-        base_dir = Path("Output")
-        agent_count = 0  # Counter to track how many agents we've saved
+    # def at_end(self):        
+    #     base_dir = Path("Output")
+    #     agent_count = 0  # Counter to track how many agents we've saved
 
-        for agent in self.context.agents():
-            role = agent.nhts_role
-            role_dir = base_dir / role
-            role_dir.mkdir(parents=True, exist_ok=True)
+    #     for agent in self.context.agents():
+    #         role = agent.nhts_role
+    #         role_dir = base_dir / role
+    #         role_dir.mkdir(parents=True, exist_ok=True)
 
-            hourly_df = pd.DataFrame(agent.hourly_exposure)
-            output_file = role_dir / f"{agent.urban_pop_id}_hourly_exposure.csv"
-            hourly_df.to_csv(output_file, index=False)
+    #         hourly_df = pd.DataFrame(agent.hourly_exposure)
+    #         output_file = role_dir / f"{agent.urban_pop_id}_hourly_exposure.csv"
+    #         hourly_df.to_csv(output_file, index=False)
 
-            print(f"[Rank {self.rank}] Logged agent {agent.urban_pop_id} ({role}) to file.", flush=True)
-            agent_count += 1
+    #         print(f"[Rank {self.rank}] Logged agent {agent.urban_pop_id} ({role}) to file.", flush=True)
+    #         agent_count += 1
 
-            if agent_count >= 5:
-                break
+    #         if agent_count >= 5:
+    #             break
 
     # def at_end(self):        
     #     saved_roles = set()  # Tracks which roles we've already logged

@@ -1,3 +1,0 @@
-srun: Job step aborted: Waiting up to 32 seconds for job step to finish.
-slurmstepd: error: *** STEP 164732.0 ON baseline10 CANCELLED AT 2025-06-16T10:50:52 ***
-slurmstepd: error: *** JOB 164732 ON baseline10 CANCELLED AT 2025-06-16T10:50:52 ***
