@@ -5,37 +5,183 @@ import h3
 from math import radians, cos, sin, sqrt, atan2
 from collections import Counter
 from scipy.stats import entropy
+import pickle
 
-# Rough approximation for main hexes — can expand with real shapefiles later
-PLACE_HEX_DICT = {
-    'saratoga_springs': {'8826824801fffff', '8826824803fffff'},  # Approximate
-    'park_city': {'8826824d59fffff', '8826824d5bfffff'}           # Approximate
-}
+PLACES_OF_INTEREST = [
+    "Salt Lake City", "Saratoga Springs", "Park City",
+    "Vernal", "St. George", "Logan"
+]
 
-# Read a single parquet file and split into agent-level sub-dataframes
-def load_agents_from_parquet(file_path):
-    df = pd.read_parquet(file_path)
-    agents = [df.iloc[i:i+168] for i in range(0, len(df), 168)]
-    return agents
+AGENT_TYPES = [
+    "wrk__student", "wrk_only", "unemp__seeking_work",
+    "student__age_under05", "student__age05_09", "student__age10_15", "student__lf_elig",
+    "youth__age_under05", "youth__age05_09", "youth__age10_15",
+    "childcare", "homemaker", "retired", "other"
+]
 
-def find_similar_agents(agents, target_index=0, target_day="mon", threshold=20):
-    target_agent = agents[target_index]
-    target_day_schedule = target_agent[target_agent['day'] == target_day]['act'].tolist() # take activities from target day
+TARGET_DAY = "mon"
 
-    similar_agents = [] # initializing list
+def get_logger(filename, log_dir="Logs/Agent Analysis"):
+    Path(log_dir).mkdir(parents=True, exist_ok=True)
+    log_path = Path(log_dir) / filename
+    file = open(log_path, "w")  # Overwrites on each run
+    return file
 
-    for i, agent in enumerate(agents):
-        if i == target_index:
-            continue
-        day_schedule = agent[agent['day'] == target_day]['act'].tolist() # get non-target agent's schedule for comparison
-        if len(day_schedule) != len(target_day_schedule): # sanity check
-            print("🚨 Something is wrong! Agent schedules don't match. 🚨")
-            continue
-        matches = sum([a1 == a2 for a1, a2 in zip(day_schedule, target_day_schedule)]) # count how many activities match
-        if matches >= threshold:
-            pid = agent.iloc[0]['p_id'] # can grab agent's p_id from any row in their dataframe
-            similar_agents.append((pid, matches))
-    return similar_agents # a list of tuples
+def find_necessary_files():
+    print("Finding necessary files...")
+    with open("files_by_place.pkl", "rb") as f:
+        files_by_place_dict = pickle.load(f)
+
+    files = set() # initialize list of files
+    for place in PLACES_OF_INTEREST:
+        place_files = files_by_place_dict.get(place)
+        files.update(place_files)  # avoid duplicates
+    print(f"Necessary files found. Number of files needed is {len(files)}.")
+    return list(files)
+
+def load_agents_from_files(files):
+    print("\nLoading agents from necessary files...")
+    with open("hexes_by_place.pkl", "rb") as f: # load the hexes by place dict so that we can sure we only take agents from the locations that we want
+        hexes_by_place_dict = pickle.load(f)
+
+    agents_by_place = {place: [] for place in PLACES_OF_INTEREST}
+
+    count = 0
+    for file in files:
+        count += 1
+        print(f"Loading agents from file {count}...")
+        df = pd.read_parquet(file)
+        agents = [df.iloc[i:i+168] for i in range(0, len(df), 168)]
+
+        for place in PLACES_OF_INTEREST:
+            place_hexes = hexes_by_place_dict.get(place, set())
+            for agent in agents:
+                h3_home = agent.iloc[0]['h3_home']
+                if h3_home in place_hexes:
+                    agents_by_place[place].append(agent)
+    print("Agents loaded.")
+    return agents_by_place
+
+def find_similar_agents_across_places(agents_by_place, target_day=TARGET_DAY, threshold=20):
+    print("\nFinding similar agents...")
+    results = []
+
+    agent_type_count = 0
+    for agent_type in AGENT_TYPES:
+        agent_type_count += 1
+        print(f"\nWorking on agent type {agent_type_count}: {agent_type}...")
+        for target_place, target_agents in agents_by_place.items():
+            # Find the first agent of the current type in this place
+            target_agent = None
+            for agent in target_agents:
+                if agent.iloc[0]['nhts_role'] == agent_type:
+                    target_agent = agent
+                    print(f"✅ Agent of type '{agent_type}' found in {target_place}.")
+                    break
+
+            if target_agent is None:
+                print(f"❌ No agent of type '{agent_type}' found in {target_place}")
+                continue
+
+            target_schedule = target_agent[target_agent['day'] == target_day]['act'].tolist()
+            target_pid = target_agent.iloc[0]['p_id']
+            target_agent_type = agent_type
+
+            matched_agents = []
+
+            for other_place, candidate_agents in agents_by_place.items():
+                print(f"Looking for similar agents in location {other_place}...")
+                if other_place == target_place:
+                    continue
+
+                for agent in candidate_agents:
+
+                    day_schedule = agent[agent['day'] == target_day]['act'].tolist()
+                    if len(day_schedule) != len(target_schedule):
+                        print(f"  ⚠️ Schedule mismatch for agent in {other_place}")
+                        continue
+
+                    matches = sum(a1 == a2 for a1, a2 in zip(target_schedule, day_schedule))
+                    if matches >= threshold:
+                        matched_agents.append((
+                            agent.iloc[0]['p_id'],
+                            agent.iloc[0]['nhts_role'],
+                            other_place,
+                            matches  # keep match count for sorting
+                        ))
+
+            # Sort all matches by match count, highest first
+            matched_agents.sort(key=lambda x: x[3], reverse=True)
+
+            # Step 1: Get one match per unique place
+            seen_places = set()
+            unique_place_matches = []
+            remaining_matches = []
+
+            for match in matched_agents:
+                pid, role, place, _ = match
+                if place not in seen_places:
+                    unique_place_matches.append((pid, role, place))
+                    seen_places.add(place)
+                else:
+                    remaining_matches.append((pid, role, place))
+
+            # Step 2: If we have fewer than 5, fill in from the rest
+            top_matches = unique_place_matches
+            if len(top_matches) < 5:
+                needed = 5 - len(top_matches)
+                top_matches += remaining_matches[:needed]
+
+            results.append({
+                'target_pid': target_pid,
+                'target_agent_type': target_agent_type,
+                'target_place': target_place,
+                'matches': top_matches  # list of (pid, agent_type, place)
+            })
+    print("All similar agents found.")
+    return results
+
+def print_similar_agent_results(results, file=None):
+    def write(line=""):
+        print(line) if file is None else print(line, file=file)
+
+    write("\n-------------------- Similar Agent Matches Across Places --------------------\n")
+    for result in results:
+        write(f"🎯 Target Agent: {result['target_pid']} ({result['target_agent_type']}) from {result['target_place']}")
+        if result['matches']:
+            for match_pid, match_type, match_place in result['matches']:
+                write(f"    🔹 Match: {match_pid} ({match_type}) from {match_place}")
+        else:
+            write("    ❌ No matches found.")
+        write("-" * 75)
+
+def extract_unique_agents(results, agents_by_place):
+    unique_pids = set()
+    
+    # Step 1: Collect all unique p_ids
+    for result in results:
+        unique_pids.add(result['target_pid'])  # Target
+        for match in result['matches']:        # Matches
+            pid, _, _ = match
+            unique_pids.add(pid)
+    
+    print(f"\n🔎 We have produced a subset of {len(unique_pids)} unique agents to analyze.")
+
+    # Save this subset so we can use it during the simulation
+    unique_pids_df = pd.DataFrame({'p_id': list(unique_pids)})
+    unique_pids_df.to_csv("subset_of_agents_for_analysis.csv", index=False)
+    print("✅ Saved the subset of agents for analysis.")
+
+    # Step 2: Extract their full agent data from agents_by_place
+    print("Extracting their data for further investigation...")
+    extracted_agents = []
+    for _, agents in agents_by_place.items():
+        for agent in agents:
+            pid = agent.iloc[0]['p_id']
+            if pid in unique_pids:
+                extracted_agents.append(agent)
+    print("Data extracted.")
+    return extracted_agents
 
 def haversine(lat1, lon1, lat2, lon2):
     R = 6371.0  # Earth's radius in km
@@ -45,7 +191,7 @@ def haversine(lat1, lon1, lat2, lon2):
     c = 2 * atan2(sqrt(a), sqrt(1 - a))
     return R * c
 
-def find_long_commuters(agents, min_distance_km=30):
+def find_long_commuters(agents, min_distance_km=15):
     long_commuters = [] # initializing list
 
     for agent in agents:
@@ -73,19 +219,6 @@ def find_long_commuters(agents, min_distance_km=30):
             long_commuters.append((pid, distance))
     return long_commuters # a list of tuples
 
-def find_agents_in_place(agents, place_name):
-    place_hexes = PLACE_HEX_DICT.get(place_name.lower())
-    if place_hexes is None: # sanity check
-        print("🚨 Something is wrong! A place is missing its hexes. 🚨")
-    
-    matched_agents = [] # initialize the list
-    for agent in agents:
-        h3_home = agent.iloc[0]['h3_home'] # can get home location for any row in agent's dataframe
-        if h3_home in place_hexes: # check if agent's home is located in this place
-            pid = agent.iloc[0]['p_id'] # can grab agent's p_id from any row of their dataframe
-            matched_agents.append(pid)
-    return matched_agents
-
 def find_agents_with_active_lifestyles(agents, min_non_home_hours=60):
     active_agents = [] # initialize the list
     for agent in agents:
@@ -105,7 +238,7 @@ def compute_agent_entropy(agent_df):
         entropies.append(entropy(probs))  # Natural log by default
     return np.mean(entropies)
 
-def find_agents_with_high_entropy(agents, threshold=1.5):
+def find_agents_with_high_entropy(agents, threshold=.5):
     high_entropy_agents = []
     for agent in agents:
         ent = compute_agent_entropy(agent)
@@ -114,66 +247,62 @@ def find_agents_with_high_entropy(agents, threshold=1.5):
             high_entropy_agents.append((pid, ent))
     return high_entropy_agents
 
-def analyze_agents_across_files(folder_path, num_files=3, distance_threshold=30, entropy_threshold=1.5):
-    folder = Path(folder_path) # path to the synthetic population
+def analyze_agents_further(extracted_agents, distance_threshold=15, entropy_threshold=.5):
     total_results = {
-        'similar_schedules': [],
         'long_commutes': [],
-        'saratoga_springs_residents': [],
-        'park_city_residents': [],
         'active_agents': [],
         'chaotic_schedules': []
     }
+    commuters = find_long_commuters(agents=extracted_agents, min_distance_km=distance_threshold)
+    total_results['long_commutes'].extend([pid for pid in commuters])
 
-    files = list(folder.glob("*.parquet"))[:num_files]
+    active = find_agents_with_active_lifestyles(agents=extracted_agents, min_non_home_hours=60)
+    total_results['active_agents'].extend([pid for pid in active])
 
-    for file in files:
-        print(f"Processing: {file.name}")
-        agents = load_agents_from_parquet(file)
-
-        # Pick the first agent as the baseline for "similar" comparison
-        similar = find_similar_agents(agents, target_index=0, target_day="mon", threshold=20)
-        total_results['similar_schedules'].extend([pid for pid in similar])
-
-        commuters = find_long_commuters(agents, min_distance_km=distance_threshold)
-        total_results['long_commutes'].extend([pid for pid in commuters])
-
-        ss_agents = find_agents_in_place(agents, 'saratoga_springs')
-        total_results['saratoga_springs_residents'].extend([pid for pid in ss_agents])
-
-        pc_agents = find_agents_in_place(agents, 'park_city')
-        total_results['park_city_residents'].extend([pid for pid in pc_agents])
-
-        active = find_agents_with_active_lifestyles(agents, min_non_home_hours=60)
-        total_results['active_agents'].extend([pid for pid in active])
-
-        chaotic = find_agents_with_high_entropy(agents, threshold=entropy_threshold)
-        total_results['chaotic_schedules'].extend([pid for pid in chaotic])
+    chaotic = find_agents_with_high_entropy(agents=extracted_agents, threshold=entropy_threshold)
+    total_results['chaotic_schedules'].extend([pid for pid in chaotic])
 
     return total_results
 
-def print_analysis_results(total_results, max_print=10):
-    print("\n---------- Agents with Similar Monday Schedules ----------")
-    print(total_results['similar_schedules'][:max_print])
+def print_analysis_results(total_results, file=None):
+    def write(line=""):
+        print(line) if file is None else print(line, file=file)
 
-    print("\n---------- Long-Distance Commuters (≥ threshold km) ----------")
-    print(total_results['long_commutes'][:max_print])
+    write("\n-------------------- Long-Distance Commuters (≥ threshold km) --------------------")
+    for pid in total_results['long_commutes']:
+        write(f"🔹 {pid}")
 
-    print("\n---------- Residents of Saratoga Springs ----------")
-    print(total_results['saratoga_springs_residents'][:max_print])
+    write("\n-------------------- Agents with ≥60 Hours of Non-Home Activity --------------------")
+    for pid in total_results['active_agents']:
+        write(f"🔹 {pid}")
 
-    print("\n---------- Residents of Park City ----------")
-    print(total_results['park_city_residents'][:max_print])
+    write("\n-------------------- Agents with High Schedule Entropy (≥ threshold) --------------------")
+    for pid in total_results['chaotic_schedules']:
+        write(f"🔹 {pid}")
 
-    print("\n---------- Agents with ≥60 Hours of Non-Home Activity ----------")
-    print(total_results['active_agents'][:max_print])
 
-    print("\n---------- Agents with High Schedule Entropy (≥ threshold) ----------")
-    print(total_results['chaotic_schedules'][:max_print])
 
 def main():
-    results = analyze_agents_across_files("Synthetic Population", num_files=30)
-    print_analysis_results(results)
+    files = find_necessary_files()
+    agents_by_place = load_agents_from_files(files)
+
+    # Find similar agents
+    results = find_similar_agents_across_places(agents_by_place, target_day="mon", threshold=20)
+
+    # Save results
+    similar_agents_file = get_logger("similar_agents_results.txt")
+    print_similar_agent_results(results, file=similar_agents_file)
+    similar_agents_file.close()
+
+    # Analyze agents further
+    extracted_agents = extract_unique_agents(results, agents_by_place)
+    total_results = analyze_agents_further(extracted_agents, distance_threshold=15, entropy_threshold=.5)
+
+    # Save results
+    further_analysis_file = get_logger("further_analysis_results.txt")
+    print_analysis_results(total_results, file=further_analysis_file)
+    further_analysis_file.close()
+
 
 if __name__ == "__main__":
     main()
