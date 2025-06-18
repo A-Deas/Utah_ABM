@@ -13,27 +13,37 @@ import numpy
 The one random dude h3 hex cell file, where it is easy to see that:
 Each agent has 7 days * 24 hours = 168 activities assigned to them
 """
+# Replace this path with the actual path to your shapefile (.shp)
+shapefile_path = "/Users/p5d/Documents/Python/Utah ABM/cb_2019_49_place_500k/cb_2019_49_place_500k.shp"
+
+# Load the shapefile
+gdf = gpd.read_file(shapefile_path)
+
+# Print column names
+print("Columns in shapefile:")
+print(gdf.columns)
+print(gdf.head())
 
 # Load the full dataset
-dataset = ds.dataset('PM2.5/conus_pm25_2018_full_dataset.parquet', format="parquet")
+# dataset = ds.dataset('PM2.5/conus_pm25_2018_full_dataset.parquet', format="parquet")
 
-# Filter to January 1st through 7th, 2018
-january_week = dataset.to_table(
-    filter=(
-        (ds.field("year") == 2018) &
-        (ds.field("month") == 1) &
-        (ds.field("day") >= 1) & (ds.field("day") <= 7)
-    ),
-    columns=["h3_polyfill", "day", "value"]
-)
+# # Filter to January 1st through 7th, 2018
+# january_week = dataset.to_table(
+#     filter=(
+#         (ds.field("year") == 2018) &
+#         (ds.field("month") == 1) &
+#         (ds.field("day") >= 1) & (ds.field("day") <= 7)
+#     ),
+#     columns=["h3_polyfill", "day", "value"]
+# )
 
-# Convert to pandas DataFrame
-df = january_week.to_pandas()
+# # Convert to pandas DataFrame
+# df = january_week.to_pandas()
 
-# Make sure the hex is string and value is float (just to be safe)
-df = df.astype({'h3_polyfill': str, 'day': int, 'value': float})
-print("Min pm2.5 value:", df["value"].min())
-print("Max pm2.5 value:", df["value"].max())
+# # Make sure the hex is string and value is float (just to be safe)
+# df = df.astype({'h3_polyfill': str, 'day': int, 'value': float})
+# print("Min pm2.5 value:", df["value"].min())
+# print("Max pm2.5 value:", df["value"].max())
 
 
 

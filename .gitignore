@@ -2,3 +2,4 @@ PM2.5/conus_pm25_2018_full_dataset.parquet
 
 PM2.5/conus_pm25_2018_filtered.parquet
 PM2.5/*.parquet
+*/.DS_Store
