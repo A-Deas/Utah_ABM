@@ -19,7 +19,9 @@ AGENT_TYPES = ["wrk__student", "wrk_only", "unemp__seeking_work",
                "youth__age_under05", "youth__age05_09", "youth__age10_15",
                "childcare", "homemaker", "retired", "other"
                ]
-AGENTS_TO_LOG = ['2016000219640-2679302', '2016000219640-2679402', '2016000219640-2679502', '2016000219640-2679602', '2016000219640-2679702']
+
+agents_to_log_df = pd.read_csv("subset_of_agents_for_analysis.csv")
+AGENTS_TO_LOG = [agent for agent in agents_to_log_df['p_id']]
 
 def load_pm25_lookup(pollution_file):
     df = pd.read_parquet(pollution_file)
@@ -32,13 +34,6 @@ def load_pm25_lookup(pollution_file):
     }
 
     return lookup
-
-# def load_pm25_lookup(pollution_file):
-#     df = pd.read_parquet(pollution_file)
-#     df = df.astype({'h3_polyfill': str}) 
-#     df = df.astype({'value': float}) 
-#     lookup = df.set_index('h3_polyfill')['value'].to_dict()
-#     return lookup
 
 def load_act_amn_dict():
     with open("Amenities/activity_amenities_dictionary.pkl", "rb") as f:
@@ -177,10 +172,13 @@ class Person(core.Agent):
 
 
 def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int):
-    folder = Path(folder_path)
+    # folder = Path(folder_path)
+    # activity_files = sorted(folder.glob("*.parquet"))[:1] # full list of files sorted in ascending order  
+    # activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
 
-    #activity_files = sorted(folder.glob("*.parquet"))[:1] # full list of files sorted in ascending order  
-    activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
+    df = pd.read_csv("subset_simulation_files.csv")
+    activity_files = [Path(p) for p in df['file_path']]
+    activity_files = activity_files[:4]
 
     # Each rank gets a round-robin slice of the files
     assigned_files = activity_files[rank::comm_size] # Python slice: start at index=rank and take every comm_size file from the list
