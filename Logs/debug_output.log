@@ -1,9 +1,16 @@
-[Rank 0] Loaded 10000 agents from 1 files
-[Tick 23] Elapsed time: 00:01:26
-[Tick 47] Elapsed time: 00:03:03
-[Tick 71] Elapsed time: 00:04:30
-[Tick 95] Elapsed time: 00:05:59
-[Tick 119] Elapsed time: 00:07:37
-[Tick 143] Elapsed time: 00:09:17
-[Tick 167] Elapsed time: 00:10:59
-Total simulation runtime: 00:11:51
+[Rank 4] Loaded 102034 agents from 15 files
+[Rank 6] Loaded 113490 agents from 15 files
+[Rank 7] Loaded 114722 agents from 15 files
+[Rank 3] Loaded 130001 agents from 16 files
+[Rank 2] Loaded 133788 agents from 16 files
+[Rank 0] Loaded 138923 agents from 16 files
+[Rank 1] Loaded 134912 agents from 16 files
+[Rank 5] Loaded 142927 agents from 15 files
+[Tick 23] Elapsed time: 00:22:04
+[Tick 47] Elapsed time: 00:45:56
+[Tick 71] Elapsed time: 01:10:14
+[Tick 95] Elapsed time: 01:34:42
+[Tick 119] Elapsed time: 01:59:24
+[Tick 143] Elapsed time: 02:26:14
+[Tick 167] Elapsed time: 02:53:24
+Total simulation runtime: 02:57:37

@@ -178,7 +178,6 @@ def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_siz
 
     df = pd.read_csv("subset_simulation_files.csv")
     activity_files = [Path(p) for p in df['file_path']]
-    activity_files = activity_files[:4]
 
     # Each rank gets a round-robin slice of the files
     assigned_files = activity_files[rank::comm_size] # Python slice: start at index=rank and take every comm_size file from the list
