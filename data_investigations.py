@@ -14,15 +14,15 @@ The one random dude h3 hex cell file, where it is easy to see that:
 Each agent has 7 days * 24 hours = 168 activities assigned to them
 """
 # Replace this path with the actual path to your shapefile (.shp)
-shapefile_path = "/Users/p5d/Documents/Python/Utah ABM/cb_2019_49_place_500k/cb_2019_49_place_500k.shp"
+# shapefile_path = "/Users/p5d/Documents/Python/Utah ABM/cb_2019_49_place_500k/cb_2019_49_place_500k.shp"
 
-# Load the shapefile
-gdf = gpd.read_file(shapefile_path)
+# # Load the shapefile
+# gdf = gpd.read_file(shapefile_path)
 
-# Print column names
-print("Columns in shapefile:")
-print(gdf.columns)
-print(gdf.head())
+# # Print column names
+# print("Columns in shapefile:")
+# print(gdf.columns)
+# print(gdf.head())
 
 # Load the full dataset
 # dataset = ds.dataset('PM2.5/conus_pm25_2018_full_dataset.parquet', format="parquet")
@@ -139,10 +139,10 @@ print(gdf.head())
 # print("Max smoke_hex value:", df["smoke_hex"].max())
 # print(df)
 
-# pd.set_option('display.width', 1000)
-# df = pd.read_parquet('./Fixed Activities/acts_cohort_49__2_fmt.parquet')
-# print(df.head())
-# print(len(df))
+pd.set_option('display.width', 1000)
+df = pd.read_parquet('Synthetic Population/acts_cohort_1__1_fmt.parquet')
+print(df.head())
+print(len(df))
 # print(df)
 
 # pd.set_option('display.width', 1000)

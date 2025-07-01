@@ -61,15 +61,17 @@ def plot_pm25_map(gdf):
     cmap = custom_colormap()
 
     # Plot filled polygons
-    gdf.plot(column='pm2.5 value',
-             cmap=cmap,
-             linewidth=0.1,
-             edgecolor='black',
-             ax=ax,
-             legend=False,
-             vmin=vmin,
-             vmax=vmax,
-             missing_kwds={'color': 'lightgrey', 'label': 'No Data'})
+    gdf.plot(color='lightgray', edgecolor='black', linewidth=0.2, ax=ax) # light grey map for slides
+
+    # gdf.plot(column='pm2.5 value',
+    #          cmap=cmap,
+    #          linewidth=0.1,
+    #          edgecolor='black',
+    #          ax=ax,
+    #          legend=False,
+    #          vmin=vmin,
+    #          vmax=vmax,
+    #          missing_kwds={'color': 'lightgrey', 'label': 'No Data'})
 
     # Add colorbar with correct value range
     sm = ScalarMappable(norm=mcolors.Normalize(vmin=vmin, vmax=vmax), cmap=cmap)

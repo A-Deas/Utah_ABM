@@ -30,9 +30,7 @@ def load_pm25_lookup(pollution_file):
     # Create a nested dictionary: {day: {hex: pm_value, hex: pm_value, ...} }
     lookup = {
         day: day_df.set_index('h3_polyfill')['value'].to_dict()
-        for day, day_df in df.groupby('day')
-    }
-
+        for day, day_df in df.groupby('day') }
     return lookup
 
 def load_act_amn_dict():
@@ -45,8 +43,13 @@ def load_hex_amn_dict():
         hex_amn_dict = pickle.load(f)
     return hex_amn_dict
 
+def load_hexes_by_place_dict():
+    with open("hexes_by_place.pkl", "rb") as f:
+        hexes_by_place_dict = pickle.load(f)
+    return hexes_by_place_dict
+
 class Person(core.Agent):
-    def __init__(self, id: int, rank: int, schedule_df: pd.DataFrame):
+    def __init__(self, id: int, rank: int, schedule_df: pd.DataFrame, hex_to_place: dict):
         super().__init__(id, rank)
 
         # Constants defining the agents
@@ -54,6 +57,10 @@ class Person(core.Agent):
         self.age = schedule_df.iloc[0].age
         self.sex = schedule_df.iloc[0].sex
         self.nhts_role = schedule_df.iloc[0].nhts_role
+        self.home_hex = schedule_df.iloc[0].h3_home
+        self.place_name = hex_to_place.get(self.home_hex, "unknown")
+        self.prev_act = None
+        self.prev_act_hex = None
 
         # Define custom order
         day_order = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -69,15 +76,13 @@ class Person(core.Agent):
         self.hourly_exposure = []
 
     def step(self, tick, lookup_table, act_amn_dict, hex_amn_dict):
-        """ Advance agent one tick and log hourly exposure with context """
-
         day_order = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         hour_order = [f"{str(h).zfill(2)}-{str((h+1)).zfill(2)}" for h in range(24)]
 
         day_index = (tick // 24) % 7
         hour_index = tick % 24
 
-        lookup_day = day_index + 1  # because days numbered from 1 to 7
+        lookup_day = day_index + 4 # I am looking at November 4th (Monday) through November 10th (Sunday), so I need to set lookup_day to 4, 5, 6, ..., 10.
 
         day_str = day_order[day_index]
         hour_str = hour_order[hour_index]
@@ -92,57 +97,68 @@ class Person(core.Agent):
         act_type = act_row.act
         agent_type = act_row.nhts_role
 
-        h3_act_hex = act_row.h3_act
+        # Check if this is the same activity as last tick
+        if act_type == self.prev_act and self.prev_act_hex is not None:
+            h3_act_hex = self.prev_act_hex
+        else:
+            # Need to assign a new location (either it's the first tick, or the activity changed)
+            h3_act_hex = act_row.h3_act
 
-        if h3_act_hex is None:
-            prev_tick = max(tick - 1, 0)
-            prev_day_index = (prev_tick // 24) % 7
-            prev_hour_index = prev_tick % 24
-            prev_day_str = day_order[prev_day_index]
-            prev_hour_str = hour_order[prev_hour_index]
+            if h3_act_hex is None:
+                prev_tick = max(tick - 1, 0)
+                prev_day_index = (prev_tick // 24) % 7
+                prev_hour_index = prev_tick % 24
+                prev_day_str = day_order[prev_day_index]
+                prev_hour_str = hour_order[prev_hour_index]
 
-            prev_match = self.schedule[
-                (self.schedule["day"] == prev_day_str) &
-                (self.schedule["hour"] == prev_hour_str)
-            ]
+                prev_match = self.schedule[
+                    (self.schedule["day"] == prev_day_str) &
+                    (self.schedule["hour"] == prev_hour_str)
+                ]
+                prev_hex = prev_match.iloc[0].h3_act
 
+                # Find nearby hexes within ~18km (adjust ring level as needed)
+                disk_size = 3  # ~18 km radius (H3 resolution 8); adjust based on the scale you want
+                neighbors = h3.grid_disk(prev_hex, disk_size) # returns all hexagons within k = disc_size
+                                                            # rings from the central hexagon. The max distance
+                                                            # from the center to any hexagon in the disk is roughly
+                                                            # k times the edge length
 
-            prev_hex = prev_match.iloc[0].h3_act
+                # Only keep hexes in Utah (those with data)
+                valid_neighbors = [hex for hex in neighbors if hex in lookup_table.get(lookup_day)]
 
-            # Find nearby hexes within ~18km (adjust ring level as needed)
-            disk_size = 3 # 22 # check your math notes
-            neighbors = h3.grid_disk(prev_hex, disk_size) # returns all hexagons within k = disc_size
-                                                          # rings from the central hexagon. The max distance
-                                                          # from the center to any hexagon in the disk is roughly
-                                                          # k times the edge length
-            
-            # Only keep hexes in Utah (those with data)
-            valid_neighbors = [hex for hex in neighbors if hex in lookup_table.get(lookup_day)]
+                # Only keep hexes which contain possible amenities for the current activity
+                activity_amenities = act_amn_dict.get(act_type, []) # list of possible amenities for this activity
 
-            # Only keep hexes which contain possible amenities for the current activity
-            activity_amenities = act_amn_dict.get(act_type, []) # list of possible amenities for this activity
+                filtered_neighbors = []
+                for hex in valid_neighbors:
+                    amenities = hex_amn_dict.get(hex, []) # list of amenities for this hex
+                    if any(a in amenities for a in activity_amenities):
+                        filtered_neighbors.append(hex)
 
-            filtered_neighbors = []
-            for hex in valid_neighbors:
-                amenities = hex_amn_dict.get(hex, []) # list of amenities for this hex
-                if any(a in amenities for a in activity_amenities):
-                    filtered_neighbors.append(hex)
+                # If any hexes matched, randomly choose one of them. Otherwise, fall back to full valid_neighbors set.
+                if filtered_neighbors: # is not empty
+                    h3_act_hex = pyrandom.choice(filtered_neighbors)
+                else:
+                    h3_act_hex = pyrandom.choice(valid_neighbors) 
 
-            # If any hexes matched, randomly choose one of them. Otherwise, fall back to full valid_neighbors set.
-            if filtered_neighbors:
-                h3_act_hex = pyrandom.choice(filtered_neighbors)
-            else:
-                h3_act_hex = pyrandom.choice(valid_neighbors) 
+                # Save back to schedule for future steps
+                self.schedule.at[match_idx, "h3_act"] = h3_act_hex
 
-            # Save back to schedule for future steps
-            self.schedule.at[match_idx, "h3_act"] = h3_act_hex
+        # Save for next tick
+        self.prev_act = act_type
+        self.prev_act_hex = h3_act_hex
 
         # Get corresponding pollution value at that hex
-        # pm_val = lookup_table.get(h3_act_hex)
-
         pm_val = lookup_table.get(lookup_day).get(h3_act_hex)
 
+        # Log the entry
         entry = {
+            "p_id": self.urban_pop_id,
+            "sex": self.sex,
+            "age": self.age,
+            "place": self.place_name,
+            "home_hex": self.home_hex,
             "agent_type": agent_type,
             "tick": tick,
             "day": day_str,
@@ -152,26 +168,25 @@ class Person(core.Agent):
             "pm2.5": pm_val
         }
 
-        # self.hourly_exposure.append(entry)
+        # Sanitize place name for safe filename
+        place_file_name = self.place_name.replace(".", "").replace(" ", "_").lower() # double check
+        output_dir = Path("Output")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_file = output_dir / f"{place_file_name}_agents.csv"
 
-        if self.urban_pop_id in AGENTS_TO_LOG:  
-            role_dir = Path("Output") / agent_type
-            role_dir.mkdir(parents=True, exist_ok=True)
-            output_file = role_dir / f"{self.urban_pop_id}_hourly_exposure.csv"
-
-            # At tick 0, open in write mode to overwrite any old file, else just append each entry
-            if tick == 0:
-                with open(output_file, mode="w", newline="") as f:
-                    writer = csv.DictWriter(f, fieldnames=entry.keys())
-                    writer.writeheader()
-                    writer.writerow(entry)
-            else:
-                with open(output_file, mode="a", newline="") as f:
-                    writer = csv.DictWriter(f, fieldnames=entry.keys())
-                    writer.writerow(entry)
+        # At tick 0, open in write mode to overwrite any old file, else just append each entry
+        if tick == 0:
+            with open(output_file, mode="w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=entry.keys())
+                writer.writeheader()
+                writer.writerow(entry)
+        else:
+            with open(output_file, mode="a", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=entry.keys())
+                writer.writerow(entry)
 
 
-def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int):
+def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int, hex_to_place: dict):
     # folder = Path(folder_path)
     # activity_files = sorted(folder.glob("*.parquet"))[:1] # full list of files sorted in ascending order  
     # activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
@@ -194,7 +209,7 @@ def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_siz
                                                      # The columns of this dataframe are exactly the same as the original parquet file
 
         for pid, schedule_df in grouped: # schedule_df is the name we are giving to the dataframe assigned to each agent
-            agent = Person(agent_id, rank, schedule_df)
+            agent = Person(agent_id, rank, schedule_df, hex_to_place)
             context.add(agent)
             agent_id += 1
             total_loaded += 1
@@ -228,17 +243,20 @@ class ActivitiesModel:
         self.pm_lookup = load_pm25_lookup(params['pollution_file'])
         self.act_amn_lookup = load_act_amn_dict()
         self.hex_amn_lookup = load_hex_amn_dict()
+        self.hexes_by_place = load_hexes_by_place_dict()
+        self.hex_to_place = {}
+        for place, hexes in self.hexes_by_place.items():
+            clean_place = place.replace(".", "").replace(" ", "_").lower()
+            for h in hexes:
+                self.hex_to_place[h] = clean_place
 
-        # self.agent_logs = []
-
-        """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-        Load the agents into the simulation
-        """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+        # Load agents into the simulation
         load_agents_by_file_partition(
             folder_path=self.params['activity_schedules_folder'],
             context=self.context,
             rank=self.rank,
-            comm_size=self.comm.Get_size())
+            comm_size=self.comm.Get_size(),
+            hex_to_place=self.hex_to_place)
 
     def step(self):
         current_tick = self.runner.schedule.tick
@@ -255,47 +273,6 @@ class ActivitiesModel:
 
     def run(self):
         self.runner.execute()
-
-    # def at_end(self):        
-    #     base_dir = Path("Output")
-    #     agent_count = 0  # Counter to track how many agents we've saved
-
-    #     for agent in self.context.agents():
-    #         role = agent.nhts_role
-    #         role_dir = base_dir / role
-    #         role_dir.mkdir(parents=True, exist_ok=True)
-
-    #         hourly_df = pd.DataFrame(agent.hourly_exposure)
-    #         output_file = role_dir / f"{agent.urban_pop_id}_hourly_exposure.csv"
-    #         hourly_df.to_csv(output_file, index=False)
-
-    #         print(f"[Rank {self.rank}] Logged agent {agent.urban_pop_id} ({role}) to file.", flush=True)
-    #         agent_count += 1
-
-    #         if agent_count >= 5:
-    #             break
-
-    # def at_end(self):        
-    #     saved_roles = set()  # Tracks which roles we've already logged
-    #     base_dir = Path("Output/Hourly")
-
-    #     for agent in self.context.agents():
-    #         role = agent.nhts_role
-
-    #         if role not in saved_roles:
-    #             role_dir = base_dir / role
-    #             role_dir.mkdir(parents=True, exist_ok=True)
-
-    #             hourly_df = pd.DataFrame(agent.hourly_exposure)
-    #             output_file = role_dir / f"{agent.urban_pop_id}_hourly_exposure.csv"
-    #             hourly_df.to_csv(output_file, index=False)
-
-    #             print(f"[Rank {self.rank}] Logged agent {agent.urban_pop_id} ({role}) to file.", flush=True)
-    #             saved_roles.add(role)
-
-    #         # Stop early if we've logged one of each agent type
-    #         if saved_roles == AGENT_TYPES:
-    #             break
 
 def run(params):
     model = ActivitiesModel(MPI.COMM_WORLD, params)

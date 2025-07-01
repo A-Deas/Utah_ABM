@@ -1,5 +1,10 @@
-PM2.5/conus_pm25_2018_full_dataset.parquet
+# Always ignore all the DS_stores
+.DS_Store
 
-PM2.5/conus_pm25_2018_filtered.parquet
+# Ignore the large data parquet files, we scp these over
 PM2.5/*.parquet
-*/.DS_Store
+
+# FOR NOW, ignore the output and visualizations. 
+# I just don't want to delete them right now, I will once the model has fully run on the DGX box and everything looks good there.
+Output/*
+Visualizations/*

@@ -6,7 +6,7 @@ import pickle
 import os
 import matplotlib.pyplot as plt
 
-CITIES = ['saratoga springs', 'salt lake city']
+PLACES = ['Saratoga Springs', 'Salt Lake City', 'Park City', 'St. George', 'Vernal', 'Logan']
 
 def h3_to_polygon(hex): # Convert each H3 cell to a Shapely Polygon
     coords = h3.cell_to_boundary(hex)
@@ -50,7 +50,7 @@ def get_hexes_by_place(places_gdf, hex_gdf): # return a dictionary mapping place
 
 def construct_plots(hexes_by_place, places, hex_gdf):
     for place_name, hex_cells in sorted(hexes_by_place.items()):
-        if place_name.lower() not in CITIES: # for now, only plot the places of interest
+        if place_name not in PLACES: # for now, only plot the places of interest
             continue
 
         fig, ax = plt.subplots(figsize=(8, 8))
@@ -84,7 +84,7 @@ def main():
         pickle.dump(hexes_by_place, f)
     print("Saved hexes_by_place dictionary.")
 
-    print_results(hexes_by_place) # comment out if you don't want to print
+    # print_results(hexes_by_place) # comment out if you don't want to print
     construct_plots(hexes_by_place, places, hex_gdf) # comment out if you don't want to plot
 
 if __name__ == "__main__":

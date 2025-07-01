@@ -7,7 +7,7 @@ max_lon: -109
 min_lat: 37
 max_lat: 42
 
-pollution_file: PM2.5/conus_pm25_2018_filtered.parquet
+pollution_file: PM2.5/conus_pm25_2019_filtered.parquet
 # synthetic_pop_dir: /Users/p5d/ORNL Dropbox/Andrew Deas/Data/UrbanPop_example_data_BG/utah_full_week_v250423/synthetic_population/49_UT/
 activity_schedules_folder: Synthetic Population/
 # agent_log: ./agent_log.csv
