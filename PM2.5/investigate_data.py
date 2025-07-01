@@ -7,6 +7,10 @@ YEAR = 2019
 file = f'PM2.5/conus_pm25_{YEAR}_full_dataset.parquet'
 dataset = ds.dataset(file, format="parquet")
 
+# Efficient row count using scanner
+num_rows = sum(fragment.count_rows() for fragment in dataset.get_fragments())
+print(f"Total number of rows in full parquet file: {num_rows}")
+
 # Load hexes used in the simulation
 with open('hexes_by_place.pkl', "rb") as f:
     hexes_by_place_dict = pickle.load(f)

@@ -14,14 +14,14 @@ import h3
 import pickle
 import csv
 
-AGENT_TYPES = ["wrk__student", "wrk_only", "unemp__seeking_work",
-               "student__age_under05", "student__age05_09", "student__age10_15", "student__lf_elig",
-               "youth__age_under05", "youth__age05_09", "youth__age10_15",
-               "childcare", "homemaker", "retired", "other"
-               ]
+# AGENT_TYPES = ["wrk__student", "wrk_only", "unemp__seeking_work",
+#                "student__age_under05", "student__age05_09", "student__age10_15", "student__lf_elig",
+#                "youth__age_under05", "youth__age05_09", "youth__age10_15",
+#                "childcare", "homemaker", "retired", "other"
+#                ]
 
-agents_to_log_df = pd.read_csv("subset_of_agents_for_analysis.csv")
-AGENTS_TO_LOG = [agent for agent in agents_to_log_df['p_id']]
+# agents_to_log_df = pd.read_csv("subset_of_agents_for_analysis.csv")
+# AGENTS_TO_LOG = [agent for agent in agents_to_log_df['p_id']]
 
 def load_pm25_lookup(pollution_file):
     df = pd.read_parquet(pollution_file)
@@ -73,8 +73,6 @@ class Person(core.Agent):
         # Sort by day then hour
         self.schedule = schedule_df.sort_values(by=["day", "hour"]).reset_index(drop=True)
 
-        self.hourly_exposure = []
-
     def step(self, tick, lookup_table, act_amn_dict, hex_amn_dict):
         day_order = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         hour_order = [f"{str(h).zfill(2)}-{str((h+1)).zfill(2)}" for h in range(24)]
@@ -105,6 +103,7 @@ class Person(core.Agent):
             h3_act_hex = act_row.h3_act
 
             if h3_act_hex is None:
+                # print(f"[DEBUG] Tick {tick}, act={act_type}, agent={self.urban_pop_id} has no hex.")
                 prev_tick = max(tick - 1, 0)
                 prev_day_index = (prev_tick // 24) % 7
                 prev_hour_index = prev_tick % 24
@@ -113,16 +112,16 @@ class Person(core.Agent):
 
                 prev_match = self.schedule[
                     (self.schedule["day"] == prev_day_str) &
-                    (self.schedule["hour"] == prev_hour_str)
-                ]
+                    (self.schedule["hour"] == prev_hour_str) ]
                 prev_hex = prev_match.iloc[0].h3_act
+                # print(prev_hex)
 
                 # Find nearby hexes within ~18km (adjust ring level as needed)
                 disk_size = 3  # ~18 km radius (H3 resolution 8); adjust based on the scale you want
-                neighbors = h3.grid_disk(prev_hex, disk_size) # returns all hexagons within k = disc_size
-                                                            # rings from the central hexagon. The max distance
-                                                            # from the center to any hexagon in the disk is roughly
-                                                            # k times the edge length
+                neighbors = h3.grid_disk(prev_hex, disk_size)   # returns all hexagons within k = disc_size
+                                                                # rings from the central hexagon. The max distance
+                                                                # from the center to any hexagon in the disk is roughly
+                                                                # k times the edge length
 
                 # Only keep hexes in Utah (those with data)
                 valid_neighbors = [hex for hex in neighbors if hex in lookup_table.get(lookup_day)]
@@ -142,8 +141,8 @@ class Person(core.Agent):
                 else:
                     h3_act_hex = pyrandom.choice(valid_neighbors) 
 
-                # Save back to schedule for future steps
-                self.schedule.at[match_idx, "h3_act"] = h3_act_hex
+        # Save back to schedule for future steps
+        self.schedule.at[match_idx, "h3_act"] = h3_act_hex
 
         # Save for next tick
         self.prev_act = act_type
@@ -187,12 +186,12 @@ class Person(core.Agent):
 
 
 def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int, hex_to_place: dict):
-    # folder = Path(folder_path)
+    folder = Path(folder_path)
     # activity_files = sorted(folder.glob("*.parquet"))[:1] # full list of files sorted in ascending order  
-    # activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
+    activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
 
-    df = pd.read_csv("subset_simulation_files.csv")
-    activity_files = [Path(p) for p in df['file_path']]
+    # df = pd.read_csv("subset_simulation_files.csv")
+    # activity_files = [Path(p) for p in df['file_path']]
 
     # Each rank gets a round-robin slice of the files
     assigned_files = activity_files[rank::comm_size] # Python slice: start at index=rank and take every comm_size file from the list

@@ -4,7 +4,7 @@
 # Ignore the large data parquet files, we scp these over
 PM2.5/*.parquet
 
-# Need to remove the agents_by_place dictionary because it is was too big for a push/pull (over 4 GB)
+# Need to remove the agents_by_place dictionary because it is way too big for a push/pull (over 4 GB)
 agents_by_place.pkl
 
 # FOR NOW, ignore the output and visualizations. 
