@@ -4,7 +4,10 @@ from repast4py.parameters import create_args_parser, init_params
 from mpi4py import MPI
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.dataset as ds
+import pyarrow.parquet as pq
+from collections import defaultdict
 from typing import Tuple
 from scipy.spatial import cKDTree
 from pathlib import Path
@@ -166,23 +169,28 @@ class Person(core.Agent):
             "h3_act_loc": h3_act_hex,
             "pm2.5": pm_val
         }
+        return entry
 
-        # Sanitize place name for safe filename
-        place_file_name = self.place_name.replace(".", "").replace(" ", "_").lower() # double check
-        output_dir = Path("Output")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        output_file = output_dir / f"{place_file_name}_agents.csv"
+        # place_file_name = self.place_name.replace(".", "").replace(" ", "_").lower() # sanitize place name for safe filename
+        # output_dir = Path("Output")
+        # output_dir.mkdir(parents=True, exist_ok=True)
+        # output_file = output_dir / f"{place_file_name}_agents.csv"
 
-        # At tick 0, open in write mode to overwrite any old file, else just append each entry
-        if tick == 0:
-            with open(output_file, mode="w", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=entry.keys())
-                writer.writeheader()
-                writer.writerow(entry)
-        else:
-            with open(output_file, mode="a", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=entry.keys())
-                writer.writerow(entry)
+        # place_file_name = self.place_name.replace(".", "").replace(" ", "_").lower() # sanitize place name for safe filename
+        # output_dir = Path(f"Output/{place_file_name}")
+        # output_dir.mkdir(parents=True, exist_ok=True)
+        # output_file = output_dir / f"{self.urban_pop_id}.csv"
+
+        # # At tick 0, open in write mode to overwrite any old file, else just append each entry
+        # if tick == 0:
+        #     with open(output_file, mode="w", newline="") as f:
+        #         writer = csv.DictWriter(f, fieldnames=entry.keys())
+        #         writer.writeheader()
+        #         writer.writerow(entry)
+        # else:
+        #     with open(output_file, mode="a", newline="") as f:
+        #         writer = csv.DictWriter(f, fieldnames=entry.keys())
+        #         writer.writerow(entry)
 
 
 def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int, hex_to_place: dict):
@@ -216,18 +224,18 @@ def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_siz
     print(f"[Rank {rank}] Loaded {total_loaded} agents from {len(assigned_files)} files", flush=True)
 
 class ActivitiesModel:
-
     def __init__(self, comm, params):
         self.comm = comm
         self.rank = self.comm.Get_rank()
         self.context = ctx.SharedContext(comm)
         self.params = params
+        self.place_buffers = defaultdict(list) #  Python dictionary, but with a twist: if you try to access a key that doesn’t exist yet, it automatically creates it with an empty list
 
         self.runner = schedule.init_schedule_runner(comm)
         self.runner.schedule_repeating_event(at=0, interval=1, evt=self.step)
         # self.runner.schedule_repeating_event(1, 1, self.log_agents)
         self.runner.schedule_stop(params['stop.at'])
-        # self.runner.schedule_end_event(self.at_end)
+        self.runner.schedule_end_event(self.at_end)
 
         # Geographic bounds
         self.min_lon = params['min_lon']
@@ -256,12 +264,42 @@ class ActivitiesModel:
             rank=self.rank,
             comm_size=self.comm.Get_size(),
             hex_to_place=self.hex_to_place)
+        
+    def flush_place_outputs(self, tick):
+        for place_name, buffer in self.place_buffers.items(): # The place names “get there” naturally because of the way default dictionary works (comment above)
+            if not buffer: # if the list is empty, skip that place and don't write anything to disk
+                continue
+
+            place_dir = Path("Output")
+            place_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = place_name.replace(".", "").replace(" ", "_").lower()
+            output_file = place_dir / f"{safe_name}_agents.parquet"
+
+            # Convert buffer to pyarrow Table
+            new_table = pa.Table.from_pylist(buffer)
+
+            # If file exists, read old table and concat
+            if output_file.exists():
+                existing_table = pq.read_table(output_file)
+                combined_table = pa.concat_tables([existing_table, new_table])
+            else:
+                combined_table = new_table
+
+            pq.write_table(combined_table, output_file, compression="snappy")
+            self.place_buffers[place_name] = []  # Clear buffer: that is, ensure only the most recent 6 ticks’ worth of data is held in memory at a time
+
 
     def step(self):
         current_tick = self.runner.schedule.tick
         for agent in self.context.agents():
-            agent.step(current_tick, self.pm_lookup, self.act_amn_lookup, self.hex_amn_lookup)
+            entry = agent.step(current_tick, self.pm_lookup, self.act_amn_lookup, self.hex_amn_lookup)
+            self.place_buffers[agent.place_name].append(entry) # add the agent’s log entry to the list of rows for their home place
 
+        # Every 6 ticks: flush to disk
+        if (current_tick + 1) % 6 == 0:
+            self.flush_place_outputs(current_tick)
+
+        # Print statements to track the model's progress
         if self.rank == 0:
             if current_tick == 0:
                 self._start_time = time.time()
@@ -272,6 +310,21 @@ class ActivitiesModel:
 
     def run(self):
         self.runner.execute()
+
+    def at_end(self):
+        for place_name in self.place_buffers.keys():
+            safe_name = place_name.replace(".", "").replace(" ", "_").lower()
+            output_file = Path("Output") / f"{safe_name}_agents.parquet"
+
+            if not output_file.exists():
+                continue
+
+            dataset = ds.dataset(output_file, format="parquet")
+            scanner = dataset.scanner(columns=["p_id", "sex", "age", "place", "home_hex", "agent_type", "tick", "day", "hour", "activity", "h3_act_loc", "pm2.5"])  
+            table = scanner.to_table()
+            sorted_table = table.sort_by([("p_id", "ascending"), ("tick", "ascending")])
+
+            pq.write_table(sorted_table, output_file, compression="snappy")
 
 def run(params):
     model = ActivitiesModel(MPI.COMM_WORLD, params)

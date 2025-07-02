@@ -139,11 +139,17 @@ Each agent has 7 days * 24 hours = 168 activities assigned to them
 # print("Max smoke_hex value:", df["smoke_hex"].max())
 # print(df)
 
+# pd.set_option('display.width', 1000)
+# df = pd.read_parquet('Synthetic Population/acts_cohort_1__1_fmt.parquet')
+# print(df.head())
+# print(len(df))
+# print(df)
+
 pd.set_option('display.width', 1000)
-df = pd.read_parquet('Synthetic Population/acts_cohort_1__1_fmt.parquet')
+df = pd.read_parquet('Output/saratoga_springs_agents.parquet')
 print(df.head())
 print(len(df))
-# print(df)
+print(df)
 
 # pd.set_option('display.width', 1000)
 # df = pd.read_parquet('Activity Schedules/utah_acts_full_week_8826b26b29fffff.parquet')
