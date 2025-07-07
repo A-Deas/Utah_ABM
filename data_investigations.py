@@ -1,18 +1,25 @@
 import pandas as pd
 pd.set_option('display.max_columns', None)
 pd.set_option('display.max_rows', None)
-from pathlib import Path
-import geopandas as gpd
-import pyarrow.dataset as ds
-import pandas as pd
-import pickle
-import pickletools
-import numpy
+# from pathlib import Path
+# import geopandas as gpd
+# import pyarrow.dataset as ds
+# import pandas as pd
+# import pickle
+# import pickletools
+# import numpy
 
-""" 
-The one random dude h3 hex cell file, where it is easy to see that:
-Each agent has 7 days * 24 hours = 168 activities assigned to them
-"""
+import pickle
+
+# # Load the dictionary
+# with open("hexes_by_place.pkl", "rb") as f:
+#     hexes_by_place = pickle.load(f)
+
+# # Print all place names
+# print("Place names in hexes_by_place:")
+# for place in sorted(hexes_by_place.keys()):
+#     print(f"- {place}")
+
 # Replace this path with the actual path to your shapefile (.shp)
 # shapefile_path = "/Users/p5d/Documents/Python/Utah ABM/cb_2019_49_place_500k/cb_2019_49_place_500k.shp"
 
@@ -146,10 +153,16 @@ Each agent has 7 days * 24 hours = 168 activities assigned to them
 # print(df)
 
 pd.set_option('display.width', 1000)
-df = pd.read_parquet('Output/saratoga_springs_agents.parquet')
+df = pd.read_parquet('Output/alpine/alpine_final_debug1.parquet')
 print(df.head())
 print(len(df))
 print(df)
+
+# pd.set_option('display.width', 1000)
+# df = pd.read_parquet('Output/saratoga_springs_agents.parquet')
+# print(df.head())
+# print(len(df))
+# print(df)
 
 # pd.set_option('display.width', 1000)
 # df = pd.read_parquet('Activity Schedules/utah_acts_full_week_8826b26b29fffff.parquet')

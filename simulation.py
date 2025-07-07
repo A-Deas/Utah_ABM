@@ -26,6 +26,8 @@ import csv
 # agents_to_log_df = pd.read_csv("subset_of_agents_for_analysis.csv")
 # AGENTS_TO_LOG = [agent for agent in agents_to_log_df['p_id']]
 
+RUN_TAG = "run1"
+
 def load_pm25_lookup(pollution_file):
     df = pd.read_parquet(pollution_file)
     df = df.astype({'h3_polyfill': str, 'day': int, 'value': float})
@@ -195,11 +197,8 @@ class Person(core.Agent):
 
 def load_agents_by_file_partition(folder_path: str, context, rank: int, comm_size: int, hex_to_place: dict):
     folder = Path(folder_path)
-    # activity_files = sorted(folder.glob("*.parquet"))[:1] # full list of files sorted in ascending order  
-    activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
-
-    # df = pd.read_csv("subset_simulation_files.csv")
-    # activity_files = [Path(p) for p in df['file_path']]
+    activity_files = sorted(folder.glob("*.parquet")) # full list of files sorted in ascending order  
+    # activity_files = [folder / "acts_cohort_49__2_fmt.parquet"] # use one specific file for testing debugging
 
     # Each rank gets a round-robin slice of the files
     assigned_files = activity_files[rank::comm_size] # Python slice: start at index=rank and take every comm_size file from the list
@@ -266,27 +265,34 @@ class ActivitiesModel:
             hex_to_place=self.hex_to_place)
         
     def flush_place_outputs(self, tick):
-        for place_name, buffer in self.place_buffers.items(): # The place names “get there” naturally because of the way default dictionary works (comment above)
-            if not buffer: # if the list is empty, skip that place and don't write anything to disk
+        for place_name, buffer in self.place_buffers.items():
+            if not buffer:
                 continue
 
-            place_dir = Path("Output")
-            place_dir.mkdir(parents=True, exist_ok=True)
+            # Clean and use place-specific subfolder
             safe_name = place_name.replace(".", "").replace(" ", "_").lower()
-            output_file = place_dir / f"{safe_name}_agents.parquet"
+            place_dir = Path("Output") / safe_name
+            place_dir.mkdir(parents=True, exist_ok=True)
 
-            # Convert buffer to pyarrow Table
-            new_table = pa.Table.from_pylist(buffer)
+            # Write new file for this 6-tick window with rank info
+            tick_tag = str(tick + 1).zfill(3)
+            output_file = place_dir / f"{safe_name}_tick{tick_tag}_rank{self.rank}.parquet"
 
-            # If file exists, read old table and concat
-            if output_file.exists():
-                existing_table = pq.read_table(output_file)
-                combined_table = pa.concat_tables([existing_table, new_table])
-            else:
-                combined_table = new_table
+            # Convert to pandas and make columns safe
+            df = pd.DataFrame(buffer)
+            for col in ["p_id", "sex", "place", "agent_type", "day", "hour", "activity", "h3_act_loc"]:
+                if col in df:
+                    df[col] = df[col].astype(str)
 
-            pq.write_table(combined_table, output_file, compression="snappy")
-            self.place_buffers[place_name] = []  # Clear buffer: that is, ensure only the most recent 6 ticks’ worth of data is held in memory at a time
+            df.to_parquet(
+                output_file,
+                engine="pyarrow",
+                compression="snappy",
+                use_dictionary=False,
+                index=False
+            )
+
+            self.place_buffers[place_name] = []
 
 
     def step(self):
@@ -303,7 +309,7 @@ class ActivitiesModel:
         if self.rank == 0:
             if current_tick == 0:
                 self._start_time = time.time()
-            elif (current_tick + 1) % 24 == 0:
+            elif (current_tick + 1) % 6 == 0:
                 elapsed = time.time() - self._start_time
                 formatted = time.strftime('%H:%M:%S', time.gmtime(elapsed))
                 print(f"[Tick {current_tick}] Elapsed time: {formatted}", flush=True)
@@ -312,19 +318,48 @@ class ActivitiesModel:
         self.runner.execute()
 
     def at_end(self):
+        if self.rank != 0:
+            return
+
         for place_name in self.place_buffers.keys():
             safe_name = place_name.replace(".", "").replace(" ", "_").lower()
-            output_file = Path("Output") / f"{safe_name}_agents.parquet"
+            place_dir = Path("Output") / safe_name
 
-            if not output_file.exists():
+            if not place_dir.exists():
                 continue
 
-            dataset = ds.dataset(output_file, format="parquet")
-            scanner = dataset.scanner(columns=["p_id", "sex", "age", "place", "home_hex", "agent_type", "tick", "day", "hour", "activity", "h3_act_loc", "pm2.5"])  
-            table = scanner.to_table()
-            sorted_table = table.sort_by([("p_id", "ascending"), ("tick", "ascending")])
+            # Collect all rank-based tick files
+            tick_files = sorted(place_dir.glob(f"{safe_name}_tick*_rank*.parquet"))
+            if not tick_files:
+                continue
 
-            pq.write_table(sorted_table, output_file, compression="snappy")
+            dfs = []
+            for file in tick_files:
+                try:
+                    df = pd.read_parquet(file)
+                    dfs.append(df)
+                except Exception as e:
+                    print(f"⚠️ Failed to read {file}: {e}")
+
+            if not dfs:
+                continue
+
+            final_df = pd.concat(dfs, ignore_index=True)
+            final_df.sort_values(by=["p_id", "tick"], inplace=True)
+
+            # Save final merged file
+            final_file = place_dir / f"{safe_name}_final_{RUN_TAG}.parquet"
+            final_df.to_parquet(
+                final_file,
+                engine="pyarrow",
+                compression="snappy",
+                use_dictionary=False,
+                index=False
+            )
+
+            # Clean up
+            for f in tick_files:
+                f.unlink()
 
 def run(params):
     model = ActivitiesModel(MPI.COMM_WORLD, params)
