@@ -2,16 +2,6 @@ import os
 import pandas as pd
 import pickle
 from pathlib import Path
-"""
-Returns a list of amenities for a given hex ID by loading the corresponding CSV file.
-
-Parameters:
-- hex_id: The H3 hex ID as a string.
-- folder_path: Path to the folder containing amenity CSVs named {hex_id}.csv.
-
-Returns:
-- List of amenities found in that hex, or an empty list if the file does not exist or is unreadable.
-"""
 
 def build_hex_amenity_lookup(csv_folder):
     hex_amenity_dict = {}
